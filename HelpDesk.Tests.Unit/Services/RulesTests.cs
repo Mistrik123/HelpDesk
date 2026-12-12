@@ -24,7 +24,7 @@ public class SlaCalculatorTests
     }
 
     private static readonly TicketInput Input = new(1, 1, "Ремонт", "", Priority.Critical, null);
-    private static readonly TicketInfo Ticket = new(42, Input, Status.New, Start, "Анна", "ПК", "", [], []);
+    private static readonly TicketInfo Ticket = new(42, Input, Status.New, Start, "Анна", "ПК", "", new List<Transition>(), new List<string>());
 
     [Fact]
     public void IsOverdue_BeforeDeadline_ReturnsFalse()
@@ -83,7 +83,11 @@ public class StatusTransitionValidatorTests
         bool[] expected = { toNew, toProgress, toResolved, toClosed, toCancelled };
 
         // Act
-        var actual = targets.Select(to => StatusTransitionValidator.IsTransitionAllowed(from, to)).ToArray();
+        bool[] actual = new bool[targets.Length];
+        for (int i = 0; i < targets.Length; i++)
+        {
+            actual[i] = StatusTransitionValidator.IsTransitionAllowed(from, targets[i]);
+        }
 
         // Assert
         Assert.Equal(expected, actual);
@@ -97,7 +101,7 @@ public class TicketServiceTests
     private static TicketService CreateService()
     {
         var ticket = new TicketInfo(42, Input, Status.Closed, DateTimeOffset.UnixEpoch,
-            "Анна", "ПК", "", [], []);
+            "Анна", "ПК", "", new List<Transition>(), new List<string>());
         var fake = new FakeStore(ticket);
         return new TicketService(fake, fake, fake);
     }

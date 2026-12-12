@@ -2,10 +2,24 @@ using HelpDesk.Core;
 
 namespace HelpDesk.Tests.Unit;
 
-internal sealed class FakeStore(params TicketInfo[] initial)
+internal sealed class FakeStore
     : ITicketRepository, IEmployeeRepository, IEquipmentRepository
 {
-    private readonly List<TicketInfo> rows = initial.ToList();
+    private readonly List<TicketInfo> rows;
+
+    public FakeStore(params TicketInfo[] initial)
+    {
+        rows = initial.ToList();
+    }
+
+    public Task<TicketInfo> GetAsync(int id)
+    {
+        var ticket = rows.FirstOrDefault(t => t.Id == id);
+        if (ticket == null)
+            throw new NotFoundException("Заявка не найдена.");
+
+        return Task.FromResult(ticket);
+    }
 
     public Task<List<TicketInfo>> ListAsync() => Task.FromResult(rows.ToList());
 
@@ -16,11 +30,12 @@ internal sealed class FakeStore(params TicketInfo[] initial)
         return Task.FromResult(nextId);
     }
 
-    public Task ChangeAsync(int id, Status target, int actor, Action<TicketInfo> validate)
+    public Task ChangeAsync(int id, Status expected, Status target, int actor)
     {
         int index = rows.FindIndex(t => t.Id == id);
         if (index < 0) throw new NotFoundException("Заявка не найдена.");
-        validate(rows[index]);
+        if (rows[index].Status != expected)
+            throw new DomainException("Статус изменился. Обновите заявку.");
         rows[index] = rows[index] with { Status = target };
         return Task.CompletedTask;
     }

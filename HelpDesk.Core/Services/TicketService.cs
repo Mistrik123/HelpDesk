@@ -4,33 +4,58 @@ public static class SlaCalculator
 {
     public static DateTimeOffset CalculateSlaDeadline(DateTimeOffset createdAt, Priority priority)
     {
-        int hours = priority switch
+        switch (priority)
         {
-            Priority.Critical => 4,
-            Priority.High => 8,
-            Priority.Normal => 24,
-            Priority.Low => 72,
-            _ => throw new DomainException("Неизвестный приоритет.")
-        };
-        return createdAt.AddHours(hours);
+            case Priority.Critical:
+                return createdAt.AddHours(4);
+            case Priority.High:
+                return createdAt.AddHours(8);
+            case Priority.Normal:
+                return createdAt.AddHours(24);
+            case Priority.Low:
+                return createdAt.AddHours(72);
+            default:
+                throw new DomainException("Неизвестный приоритет.");
+        }
     }
 }
 
 public static class StatusTransitionValidator
 {
-    public static bool IsTransitionAllowed(Status from, Status to) => (from, to) switch
+    public static bool IsTransitionAllowed(Status from, Status to)
     {
-        (Status.New, Status.InProgress or Status.Cancelled) => true,
-        (Status.InProgress, Status.Resolved or Status.Cancelled) => true,
-        (Status.Resolved, Status.Closed) => true,
-        _ => false
-    };
+        switch (from)
+        {
+            case Status.New:
+                return to == Status.InProgress || to == Status.Cancelled;
+            case Status.InProgress:
+                return to == Status.Resolved || to == Status.Cancelled;
+            case Status.Resolved:
+                return to == Status.Closed;
+            default:
+                return false;
+        }
+    }
 }
 
-public sealed class TicketService(ITicketRepository tickets, IEmployeeRepository employees,
-    IEquipmentRepository equipment)
+public sealed class TicketService
 {
-    public Task<List<TicketInfo>> ListAsync() => tickets.ListAsync();
+    private readonly ITicketRepository tickets;
+    private readonly IEmployeeRepository employees;
+    private readonly IEquipmentRepository equipment;
+
+    public TicketService(ITicketRepository tickets, IEmployeeRepository employees,
+        IEquipmentRepository equipment)
+    {
+        this.tickets = tickets;
+        this.employees = employees;
+        this.equipment = equipment;
+    }
+
+    public Task<List<TicketInfo>> ListAsync()
+    {
+        return tickets.ListAsync();
+    }
 
     private static TicketInput Validate(TicketInput input)
     {
@@ -43,17 +68,30 @@ public sealed class TicketService(ITicketRepository tickets, IEmployeeRepository
         return input with { Title = input.Title.Trim() };
     }
 
-    public Task<int> CreateTicketAsync(TicketInput input) => tickets.SaveAsync(null, Validate(input));
-    public Task<int> EditTicketAsync(int id, TicketInput input) => tickets.SaveAsync(id, Validate(input));
-    public Task AssignExecutorAsync(int id, int employeeId) => tickets.AssignAsync(id, employeeId);
-
-    public Task ChangeStatusAsync(int id, Status target, int actor)
+    public Task<int> CreateTicketAsync(TicketInput input)
     {
-        return tickets.ChangeAsync(id, target, actor, ticket =>
+        return tickets.SaveAsync(null, Validate(input));
+    }
+
+    public Task<int> EditTicketAsync(int id, TicketInput input)
+    {
+        return tickets.SaveAsync(id, Validate(input));
+    }
+
+    public Task AssignExecutorAsync(int id, int employeeId)
+    {
+        return tickets.AssignAsync(id, employeeId);
+    }
+
+    public async Task ChangeStatusAsync(int id, Status target, int actor)
+    {
+        var ticket = await tickets.GetAsync(id);
+        if (!StatusTransitionValidator.IsTransitionAllowed(ticket.Status, target))
         {
-            if (!StatusTransitionValidator.IsTransitionAllowed(ticket.Status, target))
-                throw new DomainException($"Недопустимый переход из {ticket.Status} в {target}.");
-        });
+            throw new DomainException($"Недопустимый переход из {ticket.Status} в {target}.");
+        }
+
+        await tickets.ChangeAsync(id, ticket.Status, target, actor);
     }
 
     public Task AddCommentAsync(int id, int author, string content)
@@ -63,15 +101,29 @@ public sealed class TicketService(ITicketRepository tickets, IEmployeeRepository
         return tickets.CommentAsync(id, author, content.Trim());
     }
 
-    public static bool IsOverdue(TicketInfo ticket, DateTimeOffset now) =>
-        ticket.Status is Status.New or Status.InProgress && now > ticket.Deadline;
+    public static bool IsOverdue(TicketInfo ticket, DateTimeOffset now)
+    {
+        bool active = ticket.Status == Status.New || ticket.Status == Status.InProgress;
+        return active && now > ticket.Deadline;
+    }
 
-    public async Task<List<TicketInfo>> GetOverdueTicketsAsync(DateTimeOffset now) =>
-        (await ListAsync()).Where(t => IsOverdue(t, now)).ToList();
+    public async Task<List<TicketInfo>> GetOverdueTicketsAsync(DateTimeOffset now)
+    {
+        var overdue = new List<TicketInfo>();
+        foreach (var ticket in await ListAsync())
+        {
+            if (IsOverdue(ticket, now))
+                overdue.Add(ticket);
+        }
+        return overdue;
+    }
 
     public async Task<Statistics> GetStatisticsAsync()
     {
-        var counts = Enum.GetValues<Status>().ToDictionary(status => status, _ => 0);
+        var counts = new Dictionary<Status, int>();
+        foreach (Status status in Enum.GetValues<Status>())
+            counts[status] = 0;
+
         var durations = new List<double>();
         foreach (var ticket in await ListAsync())
         {
@@ -83,16 +135,34 @@ public sealed class TicketService(ITicketRepository tickets, IEmployeeRepository
         return new Statistics(counts, durations.Count == 0 ? null : durations.Average());
     }
 
-    public Task<List<DirectoryItem>> EmployeesAsync() => employees.EmployeesAsync();
-    public Task<List<DirectoryItem>> EquipmentAsync() => equipment.EquipmentAsync();
-    public Task SoftDeleteEmployeeAsync(int id) => employees.DeleteEmployeeAsync(id);
-    public Task SoftDeleteEquipmentAsync(int id) => equipment.DeleteEquipmentAsync(id);
+    public Task<List<DirectoryItem>> EmployeesAsync()
+    {
+        return employees.EmployeesAsync();
+    }
+
+    public Task<List<DirectoryItem>> EquipmentAsync()
+    {
+        return equipment.EquipmentAsync();
+    }
+
+    public Task SoftDeleteEmployeeAsync(int id)
+    {
+        return employees.DeleteEmployeeAsync(id);
+    }
+
+    public Task SoftDeleteEquipmentAsync(int id)
+    {
+        return equipment.DeleteEquipmentAsync(id);
+    }
 
     public Task SaveItemAsync(bool isEmployee, DirectoryItem item)
     {
         if (string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.Detail)
             || string.IsNullOrWhiteSpace(item.Department))
             throw new DomainException("Заполните все поля справочника.");
-        return isEmployee ? employees.SaveEmployeeAsync(item) : equipment.SaveEquipmentAsync(item);
+        if (isEmployee)
+            return employees.SaveEmployeeAsync(item);
+
+        return equipment.SaveEquipmentAsync(item);
     }
 }

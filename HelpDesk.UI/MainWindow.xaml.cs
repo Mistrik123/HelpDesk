@@ -16,13 +16,16 @@ public partial class MainWindow : Window
         builder.SetMinimumLevel(LogLevel.Information).AddDebug());
     private NpgsqlDataSource? source;
     private TicketService service = null!;
-    private List<TicketInfo> rows = [];
-    private List<DirectoryItem> people = [];
-    private List<DirectoryItem> devices = [];
+    private List<TicketInfo> rows = new List<TicketInfo>();
+    private List<DirectoryItem> people = new List<DirectoryItem>();
+    private List<DirectoryItem> devices = new List<DirectoryItem>();
     private int? currentId;
     private bool IsEmployee => Kind.SelectedIndex == 0;
 
-    public MainWindow() => InitializeComponent();
+    public MainWindow()
+    {
+        InitializeComponent();
+    }
 
     protected override void OnClosed(EventArgs e)
     {
@@ -68,13 +71,18 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            var message = ex.GetBaseException() switch
+            var error = ex.GetBaseException();
+            string message = "Проверьте PostgreSQL, файл настроек и наличие таблиц.";
+
+            if (error is DomainException || error is NotFoundException)
+                message = error.Message;
+            else if (error is PostgresException postgres)
             {
-                DomainException or NotFoundException => ex.GetBaseException().Message,
-                PostgresException { SqlState: "23505" } => "Такой инвентарный номер уже существует.",
-                PostgresException { SqlState: "40001" } => "Данные изменились. Обновите список и повторите действие.",
-                _ => "Проверьте PostgreSQL, файл настроек и наличие таблиц. Подробности в окне вывода."
-            };
+                if (postgres.SqlState == "23505")
+                    message = "Такой инвентарный номер уже существует.";
+                else if (postgres.SqlState == "40001")
+                    message = "Данные изменились. Обновите список и повторите действие.";
+            }
             System.Diagnostics.Debug.WriteLine(ex.GetBaseException().GetType().Name + Environment.NewLine + ex.StackTrace);
             Notice.Text = message;
             MessageBox.Show(this, message, "HelpDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -86,8 +94,14 @@ public partial class MainWindow : Window
     }
 
     private static int? SelectedId(ComboBox box) => (box.SelectedItem as DirectoryItem)?.Id;
-    private static int Required(ComboBox box, string message) =>
-        SelectedId(box) is int id && id > 0 ? id : throw new DomainException(message);
+    private static int Required(ComboBox box, string message)
+    {
+        int? id = SelectedId(box);
+        if (!id.HasValue || id.Value <= 0)
+            throw new DomainException(message);
+
+        return id.Value;
+    }
 
     private static void Fill(ComboBox box, List<DirectoryItem> items, int? id)
     {
@@ -114,16 +128,39 @@ public partial class MainWindow : Window
         Pages.IsEnabled = true;
     }
 
-    private async void Refresh(object sender, RoutedEventArgs e) => await Run(ConnectAsync);
+    private async void Refresh(object sender, RoutedEventArgs e)
+    {
+        await Run(ConnectAsync);
+    }
 
     private void ApplyFilters()
     {
-        var items = rows.Where(t =>
-            (FilterStatus.SelectedItem is not Status status || t.Status == status) &&
-            (FilterPriority.SelectedItem is not Priority priority || t.Input.Priority == priority) &&
-            (SelectedId(FilterPerson) is not int id || t.Input.AssigneeId == id) &&
-            (FromDate.SelectedDate is not DateTime start || t.CreatedLocal.Date >= start.Date) &&
-            (ToDate.SelectedDate is not DateTime end || t.CreatedLocal.Date <= end.Date)).ToList();
+        var items = new List<TicketInfo>();
+        int? employeeId = SelectedId(FilterPerson);
+        DateTime? start = FromDate.SelectedDate;
+        DateTime? end = ToDate.SelectedDate;
+
+        foreach (var ticket in rows)
+        {
+            if (FilterStatus.SelectedItem is Status status && ticket.Status != status)
+                continue;
+
+            if (FilterPriority.SelectedItem is Priority priority && ticket.Input.Priority != priority)
+                continue;
+
+            if (employeeId.HasValue && ticket.Input.AssigneeId != employeeId)
+                continue;
+
+            DateTime created = ticket.CreatedLocal.Date;
+            if (start.HasValue && created < start.Value.Date)
+                continue;
+
+            if (end.HasValue && created > end.Value.Date)
+                continue;
+
+            items.Add(ticket);
+        }
+
         Tickets.ItemsSource = items;
         CountLabel.Text = $"Показано {items.Count} из {rows.Count}";
     }
@@ -145,7 +182,11 @@ public partial class MainWindow : Window
         ApplyFilters();
     }
 
-    private void NewTicket(object sender, RoutedEventArgs e) => ShowTicket(null);
+    private void NewTicket(object sender, RoutedEventArgs e)
+    {
+        ShowTicket(null);
+    }
+
     private void EditTicket(object sender, RoutedEventArgs e)
     {
         if (Tickets.SelectedItem is TicketInfo ticket) ShowTicket(ticket);
@@ -177,7 +218,9 @@ public partial class MainWindow : Window
         Urgency.SelectedItem = ticket?.Input.Priority ?? Priority.Normal;
         Fill(Author, people, ticket?.Input.AuthorId);
         Fill(Device, devices, ticket?.Input.EquipmentId);
-        Fill(Executor, [new(0, "Не назначен", "", ""), .. people], ticket?.Input.AssigneeId ?? 0);
+        var executors = new List<DirectoryItem>(people);
+        executors.Insert(0, new DirectoryItem(0, "Не назначен", "", ""));
+        Fill(Executor, executors, ticket?.Input.AssigneeId ?? 0);
         Fill(Actor, people, sameTicket ? SelectedId(Actor) : null);
         Note.Clear();
         Actions.Visibility = ticket == null ? Visibility.Collapsed : Visibility.Visible;
@@ -190,39 +233,79 @@ public partial class MainWindow : Window
         Notes.ItemsSource = ticket.Comments;
     }
 
-    private async void SaveTicket(object sender, RoutedEventArgs e) => await Run(async () =>
+    private async void SaveTicket(object sender, RoutedEventArgs e)
     {
-        var input = new TicketInput(Required(Author, "Выберите автора."), Required(Device, "Выберите оборудование."),
-            Subject.Text, DescriptionBox.Text, (Priority)Urgency.SelectedItem,
-            SelectedId(Executor) is int id && id > 0 ? id : null);
-        currentId = currentId.HasValue ? await service.EditTicketAsync(currentId.Value, input)
-            : await service.CreateTicketAsync(input);
+        await Run(SaveTicketAsync);
+    }
+
+    private async Task SaveTicketAsync()
+    {
+        int authorId = Required(Author, "Выберите автора.");
+        int equipmentId = Required(Device, "Выберите оборудование.");
+        int? executorId = SelectedId(Executor);
+        if (executorId == 0)
+            executorId = null;
+
+        var input = new TicketInput(authorId, equipmentId, Subject.Text, DescriptionBox.Text,
+            (Priority)Urgency.SelectedItem, executorId);
+
+        if (currentId.HasValue)
+            await service.EditTicketAsync(currentId.Value, input);
+        else
+            currentId = await service.CreateTicketAsync(input);
+
         await ReloadAsync();
-    });
+    }
+
+    private int CurrentTicketId()
+    {
+        if (!currentId.HasValue)
+            throw new DomainException("Сначала сохраните заявку.");
+
+        return currentId.Value;
+    }
 
     private int ActorId() => Required(Actor, "Выберите сотрудника, который выполняет действие.");
 
-    private async void ChangeStatus(object sender, RoutedEventArgs e) => await Run(async () =>
+    private async void ChangeStatus(object sender, RoutedEventArgs e)
+    {
+        await Run(ChangeStatusAsync);
+    }
+
+    private async Task ChangeStatusAsync()
     {
         if (TargetStatus.SelectedItem is not Status target)
             throw new DomainException(TargetStatus.Items.Count == 0 ? "Недопустимый переход. Статус конечный." : "Выберите статус.");
-        await service.ChangeStatusAsync(currentId!.Value, target, ActorId());
+        await service.ChangeStatusAsync(CurrentTicketId(), target, ActorId());
         await ReloadAsync();
-    });
+    }
 
-    private async void Assign(object sender, RoutedEventArgs e) => await Run(async () =>
+    private async void Assign(object sender, RoutedEventArgs e)
     {
-        await service.AssignExecutorAsync(currentId!.Value, Required(Executor, "Выберите исполнителя."));
-        await ReloadAsync();
-    });
+        await Run(AssignAsync);
+    }
 
-    private async void Comment(object sender, RoutedEventArgs e) => await Run(async () =>
+    private async Task AssignAsync()
     {
-        await service.AddCommentAsync(currentId!.Value, ActorId(), Note.Text);
+        await service.AssignExecutorAsync(CurrentTicketId(), Required(Executor, "Выберите исполнителя."));
         await ReloadAsync();
-    });
+    }
 
-    private void SwitchKind(object sender, SelectionChangedEventArgs e) => ShowEntries();
+    private async void Comment(object sender, RoutedEventArgs e)
+    {
+        await Run(CommentAsync);
+    }
+
+    private async Task CommentAsync()
+    {
+        await service.AddCommentAsync(CurrentTicketId(), ActorId(), Note.Text);
+        await ReloadAsync();
+    }
+
+    private void SwitchKind(object sender, SelectionChangedEventArgs e)
+    {
+        ShowEntries();
+    }
 
     private void ShowEntries()
     {
@@ -240,7 +323,10 @@ public partial class MainWindow : Window
         Department.Clear();
     }
 
-    private void ClearEntry(object sender, RoutedEventArgs e) => ClearFields();
+    private void ClearEntry(object sender, RoutedEventArgs e)
+    {
+        ClearFields();
+    }
 
     private void SelectEntry(object sender, SelectionChangedEventArgs e)
     {
@@ -250,13 +336,18 @@ public partial class MainWindow : Window
         Department.Text = item.Department;
     }
 
-    private async void SaveEntry(object sender, RoutedEventArgs e) => await Run(async () =>
+    private async void SaveEntry(object sender, RoutedEventArgs e)
+    {
+        await Run(SaveEntryAsync);
+    }
+
+    private async Task SaveEntryAsync()
     {
         var item = new DirectoryItem((Entries.SelectedItem as DirectoryItem)?.Id ?? 0,
             EntryName.Text.Trim(), EntryDetail.Text.Trim(), Department.Text.Trim());
         await service.SaveItemAsync(IsEmployee, item);
         await ReloadAsync();
-    });
+    }
 
     private async void DeleteEntry(object sender, RoutedEventArgs e)
     {
@@ -275,12 +366,17 @@ public partial class MainWindow : Window
         });
     }
 
-    private async void Report(object sender, RoutedEventArgs e) => await Run(async () =>
+    private async void Report(object sender, RoutedEventArgs e)
+    {
+        await Run(ReportAsync);
+    }
+
+    private async Task ReportAsync()
     {
         var report = await service.GetStatisticsAsync();
         var average = report.AverageHours?.ToString("F2") ?? "нет данных";
         Summary.Text = string.Join("     ", report.Counts.Select(pair => $"{pair.Key}: {pair.Value}"))
             + $"\nСреднее время решения (ч): {average}";
         Late.ItemsSource = await service.GetOverdueTicketsAsync(DateTimeOffset.UtcNow);
-    });
+    }
 }

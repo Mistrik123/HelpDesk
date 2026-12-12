@@ -5,10 +5,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HelpDesk.Data.Repositories;
 
-public sealed class HelpDeskRepository(DbContextOptions<HelpDeskContext> options)
+public sealed class HelpDeskRepository
     : ITicketRepository, IEmployeeRepository, IEquipmentRepository
 {
-    // One context per operation keeps failed edits out of subsequent saves.
+    private readonly DbContextOptions<HelpDeskContext> options;
+
+    public HelpDeskRepository(DbContextOptions<HelpDeskContext> options)
+    {
+        this.options = options;
+    }
+
+    // При ошибке транзакция откатится при освобождении ресурсов.
     private async Task WriteAsync(Func<HelpDeskContext, Task> edit)
     {
         await using var db = new HelpDeskContext(options);
@@ -70,8 +77,8 @@ public sealed class HelpDeskRepository(DbContextOptions<HelpDeskContext> options
                 await EmployeeAsync(db, input.AuthorId);
             if (!id.HasValue || ticket.EquipmentId != input.EquipmentId)
                 await DeviceAsync(db, input.EquipmentId);
-            if (input.AssigneeId is int executor && ticket.AssigneeId != executor)
-                await EmployeeAsync(db, executor);
+            if (input.AssigneeId.HasValue && ticket.AssigneeId != input.AssigneeId)
+                await EmployeeAsync(db, input.AssigneeId.Value);
 
             ticket.AuthorId = input.AuthorId;
             ticket.EquipmentId = input.EquipmentId;
@@ -83,19 +90,35 @@ public sealed class HelpDeskRepository(DbContextOptions<HelpDeskContext> options
         return ticket.Id;
     }
 
-    public Task AssignAsync(int id, int employeeId) => WriteAsync(async db =>
+    public async Task AssignAsync(int id, int employeeId)
     {
-        await EmployeeAsync(db, employeeId);
-        var ticket = await FindAsync(db, id);
-        ticket.AssigneeId = employeeId;
-    });
-
-    public Task ChangeAsync(int id, Status target, int actor, Action<TicketInfo> validate) =>
-        WriteAsync(async db =>
+        await WriteAsync(async db =>
         {
-            var ticket = await Details(db).SingleOrDefaultAsync(t => t.Id == id)
-                ?? throw new NotFoundException("Заявка не найдена.");
-            validate(Map(ticket));
+            await EmployeeAsync(db, employeeId);
+            var ticket = await FindAsync(db, id);
+            ticket.AssigneeId = employeeId;
+        });
+    }
+
+    public async Task<TicketInfo> GetAsync(int id)
+    {
+        await using var db = new HelpDeskContext(options);
+        var ticket = await Details(db).SingleOrDefaultAsync(t => t.Id == id);
+        if (ticket == null)
+            throw new NotFoundException("Заявка не найдена.");
+
+        return Map(ticket);
+    }
+
+    public async Task ChangeAsync(int id, Status expected, Status target, int actor)
+    {
+        await WriteAsync(async db =>
+        {
+            var ticket = await FindAsync(db, id);
+            // Между проверкой и записью заявку мог изменить другой сотрудник.
+            if (ticket.Status != expected.ToString())
+                throw new DomainException("Статус изменился. Обновите заявку.");
+
             await EmployeeAsync(db, actor);
             db.TicketStatusHistories.Add(new TicketStatusHistory
             {
@@ -104,13 +127,17 @@ public sealed class HelpDeskRepository(DbContextOptions<HelpDeskContext> options
             });
             ticket.Status = target.ToString();
         });
+    }
 
-    public Task CommentAsync(int id, int author, string content) => WriteAsync(async db =>
+    public async Task CommentAsync(int id, int author, string content)
     {
-        await FindAsync(db, id);
-        await EmployeeAsync(db, author);
-        db.Comments.Add(new Comment { TicketId = id, AuthorId = author, Content = content });
-    });
+        await WriteAsync(async db =>
+        {
+            await FindAsync(db, id);
+            await EmployeeAsync(db, author);
+            db.Comments.Add(new Comment { TicketId = id, AuthorId = author, Content = content });
+        });
+    }
 
     public async Task<List<DirectoryItem>> EmployeesAsync()
     {
@@ -126,36 +153,48 @@ public sealed class HelpDeskRepository(DbContextOptions<HelpDeskContext> options
             .Select(e => new DirectoryItem(e.Id, e.Name, e.InventoryNumber, e.Department)).ToListAsync();
     }
 
-    public Task SaveEmployeeAsync(DirectoryItem item) => WriteAsync(async db =>
+    public async Task SaveEmployeeAsync(DirectoryItem item)
     {
-        var row = item.Id == 0 ? new Employee() : await EmployeeAsync(db, item.Id);
-        if (item.Id == 0) db.Employees.Add(row);
-        row.FullName = item.Name;
-        row.Position = item.Detail;
-        row.Department = item.Department;
-    });
+        await WriteAsync(async db =>
+        {
+            var row = item.Id == 0 ? new Employee() : await EmployeeAsync(db, item.Id);
+            if (item.Id == 0) db.Employees.Add(row);
+            row.FullName = item.Name;
+            row.Position = item.Detail;
+            row.Department = item.Department;
+        });
+    }
 
-    public Task SaveEquipmentAsync(DirectoryItem item) => WriteAsync(async db =>
+    public async Task SaveEquipmentAsync(DirectoryItem item)
     {
-        var row = item.Id == 0 ? new Equipment() : await DeviceAsync(db, item.Id);
-        if (item.Id == 0) db.Equipment.Add(row);
-        row.Name = item.Name;
-        row.InventoryNumber = item.Detail;
-        row.Department = item.Department;
-    });
+        await WriteAsync(async db =>
+        {
+            var row = item.Id == 0 ? new Equipment() : await DeviceAsync(db, item.Id);
+            if (item.Id == 0) db.Equipment.Add(row);
+            row.Name = item.Name;
+            row.InventoryNumber = item.Detail;
+            row.Department = item.Department;
+        });
+    }
 
-    public Task DeleteEmployeeAsync(int id) => WriteAsync(async db =>
+    public async Task DeleteEmployeeAsync(int id)
     {
-        var employee = await EmployeeAsync(db, id);
-        if (await db.Tickets.AnyAsync(t => t.AssigneeId == id &&
-            t.Status != "Closed" && t.Status != "Cancelled"))
-            throw new DomainException("У сотрудника есть незакрытые заявки.");
-        employee.IsDeleted = true;
-    });
+        await WriteAsync(async db =>
+        {
+            var employee = await EmployeeAsync(db, id);
+            if (await db.Tickets.AnyAsync(t => t.AssigneeId == id &&
+                t.Status != "Closed" && t.Status != "Cancelled"))
+                throw new DomainException("У сотрудника есть незакрытые заявки.");
+            employee.IsDeleted = true;
+        });
+    }
 
-    public Task DeleteEquipmentAsync(int id) => WriteAsync(async db =>
+    public async Task DeleteEquipmentAsync(int id)
     {
-        var device = await DeviceAsync(db, id);
-        device.IsDeleted = true;
-    });
+        await WriteAsync(async db =>
+        {
+            var device = await DeviceAsync(db, id);
+            device.IsDeleted = true;
+        });
+    }
 }

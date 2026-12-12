@@ -3,8 +3,14 @@ namespace HelpDesk.Core;
 public enum Status { New, InProgress, Resolved, Closed, Cancelled }
 public enum Priority { Low, Normal, High, Critical }
 
-public sealed class DomainException(string message) : Exception(message) { }
-public sealed class NotFoundException(string message) : Exception(message) { }
+public sealed class DomainException : Exception
+{
+    public DomainException(string message) : base(message) { }
+}
+public sealed class NotFoundException : Exception
+{
+    public NotFoundException(string message) : base(message) { }
+}
 
 public record DirectoryItem(int Id, string Name, string Detail, string Department);
 public record TicketInput(int AuthorId, int EquipmentId, string Title, string Description,
@@ -26,7 +32,8 @@ public interface ITicketRepository
     Task<List<TicketInfo>> ListAsync();
     Task<int> SaveAsync(int? id, TicketInput input);
     Task AssignAsync(int id, int employeeId);
-    Task ChangeAsync(int id, Status target, int actor, Action<TicketInfo> validate);
+    Task ChangeAsync(int id, Status expected, Status target, int actor);
+    Task<TicketInfo> GetAsync(int id);
     Task CommentAsync(int id, int author, string content);
 }
 
