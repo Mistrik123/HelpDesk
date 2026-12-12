@@ -130,12 +130,10 @@ public sealed class TicketService
         {
             counts[ticket.Status]++;
             var resolution = ticket.StatusHistory.FirstOrDefault(h => h.To == Status.Resolved);
-            if (resolution != null)
-                durations.Add((resolution.ChangedAt - ticket.CreatedAt).TotalHours);
+            if (resolution != null) durations.Add((resolution.ChangedAt - ticket.CreatedAt).TotalHours);
         }
         double? average = null;
-        if (durations.Count > 0)
-            average = durations.Average();
+        if (durations.Count > 0) average = durations.Average();
 
         return new Statistics(counts, average);
     }

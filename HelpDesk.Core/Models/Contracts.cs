@@ -99,7 +99,17 @@ public class TicketInfo
 
     public DateTimeOffset Deadline
     {
-        get { return SlaCalculator.CalculateSlaDeadline(CreatedAt, Input.Priority); }
+        get
+        {
+            var ticket = this;
+
+            DateTimeOffset createdAt = ticket.CreatedAt;
+            Priority priority = ticket.Input.Priority;
+
+            DateTimeOffset deadline = SlaCalculator.CalculateSlaDeadline(createdAt, priority);
+
+            return deadline;
+        }
     }
 
     public DateTime DeadlineLocal
