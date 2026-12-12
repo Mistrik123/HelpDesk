@@ -1,0 +1,67 @@
+﻿using HelpDesk.Core;
+
+namespace HelpDesk.Tests.Unit;
+
+public class SlaCalculatorTests
+{
+    private static readonly DateTimeOffset Start = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(Priority.Critical, 4)]
+    [InlineData(Priority.High, 8)]
+    [InlineData(Priority.Normal, 24)]
+    [InlineData(Priority.Low, 72)]
+    public void CalculateSlaDeadline_ValidPriority_AddsHours(Priority priority, int hours)
+    {
+        // Arrange
+        var expected = Start.AddHours(hours);
+
+        // Act
+        var deadline = SlaCalculator.CalculateSlaDeadline(Start, priority);
+
+        // Assert
+        Assert.Equal(expected, deadline);
+    }
+
+    private static readonly TicketInput Input = new TicketInput(1, 1, "Ремонт", "", Priority.Critical, null);
+    private static readonly TicketInfo Ticket = new TicketInfo(42, Input, Status.New, Start, "Анна", "ПК", "", new List<Transition>(), new List<string>());
+
+    [Fact]
+    public void IsOverdue_BeforeDeadline_ReturnsFalse()
+    {
+        // Arrange
+        var now = Start.AddMinutes(239); // 3 ч 59 мин
+
+        // Act
+        bool overdue = TicketService.IsOverdue(Ticket, now);
+
+        // Assert
+        Assert.False(overdue);
+    }
+
+    [Fact]
+    public void IsOverdue_AtDeadline_ReturnsFalse()
+    {
+        // Arrange
+        var now = Start.AddMinutes(240); // 4 ч 00 мин
+
+        // Act
+        bool overdue = TicketService.IsOverdue(Ticket, now);
+
+        // Assert
+        Assert.False(overdue);
+    }
+
+    [Fact]
+    public void IsOverdue_AfterDeadline_ReturnsTrue()
+    {
+        // Arrange
+        var now = Start.AddMinutes(241); // 4 ч 01 мин
+
+        // Act
+        bool overdue = TicketService.IsOverdue(Ticket, now);
+
+        // Assert
+        Assert.True(overdue);
+    }
+}
