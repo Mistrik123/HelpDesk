@@ -193,6 +193,7 @@ public partial class MainWindow : Window
         FilterStatus.SelectedIndex = FilterPriority.SelectedIndex = FilterPerson.SelectedIndex = -1;
         FromDate.SelectedDate = ToDate.SelectedDate = null;
         ApplyFilters();
+        Notice.Text = "";
     }
 
     private void NewTicket(object sender, RoutedEventArgs e)
