@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace HelpDesk.Data.Models;
 
 public partial class TicketStatusHistory
@@ -9,9 +6,9 @@ public partial class TicketStatusHistory
 
     public int TicketId { get; set; }
 
-    public string FromStatus { get; set; } = null!;
+    public string FromStatus { get; set; } = string.Empty;
 
-    public string ToStatus { get; set; } = null!;
+    public string ToStatus { get; set; } = string.Empty;
 
     public DateTimeOffset ChangedAt { get; set; }
 

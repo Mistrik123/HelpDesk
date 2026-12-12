@@ -4,7 +4,7 @@ namespace HelpDesk.Tests.Unit;
 
 public class SlaCalculatorTests
 {
-    private static readonly DateTimeOffset Start = new(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Start = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
 
     [Theory]
     [InlineData(Priority.Critical, 4)]
@@ -23,8 +23,8 @@ public class SlaCalculatorTests
         Assert.Equal(expected, deadline);
     }
 
-    private static readonly TicketInput Input = new(1, 1, "Ремонт", "", Priority.Critical, null);
-    private static readonly TicketInfo Ticket = new(42, Input, Status.New, Start, "Анна", "ПК", "", new List<Transition>(), new List<string>());
+    private static readonly TicketInput Input = new TicketInput(1, 1, "Ремонт", "", Priority.Critical, null);
+    private static readonly TicketInfo Ticket = new TicketInfo(42, Input, Status.New, Start, "Анна", "ПК", "", new List<Transition>(), new List<string>());
 
     [Fact]
     public void IsOverdue_BeforeDeadline_ReturnsFalse()
@@ -96,11 +96,14 @@ public class StatusTransitionValidatorTests
 
 public class TicketServiceTests
 {
-    private static readonly TicketInput Input = new(1, 1, "Ремонт", "", Priority.Normal, null);
+    private static TicketInput CreateInput()
+    {
+        return new TicketInput(1, 1, "Ремонт", "", Priority.Normal, null);
+    }
 
     private static TicketService CreateService()
     {
-        var ticket = new TicketInfo(42, Input, Status.Closed, DateTimeOffset.UnixEpoch,
+        var ticket = new TicketInfo(42, CreateInput(), Status.Closed, DateTimeOffset.UnixEpoch,
             "Анна", "ПК", "", new List<Transition>(), new List<string>());
         var fake = new FakeStore(ticket);
         return new TicketService(fake, fake, fake);
@@ -125,7 +128,8 @@ public class TicketServiceTests
     {
         // Arrange
         var service = CreateService();
-        var input = Input with { Title = "" };
+        var input = CreateInput();
+        input.Title = "";
 
         // Act
         var error = await Assert.ThrowsAsync<DomainException>(() => service.CreateTicketAsync(input));
@@ -139,7 +143,8 @@ public class TicketServiceTests
     {
         // Arrange
         var service = CreateService();
-        var input = Input with { Description = new string('а', 2001) };
+        var input = CreateInput();
+        input.Description = new string('а', 2001);
 
         // Act
         var error = await Assert.ThrowsAsync<DomainException>(() => service.CreateTicketAsync(input));
@@ -153,7 +158,8 @@ public class TicketServiceTests
     {
         // Arrange
         var service = CreateService();
-        var input = Input with { Priority = (Priority)99 };
+        var input = CreateInput();
+        input.Priority = (Priority)99;
 
         // Act
         var error = await Assert.ThrowsAsync<DomainException>(() => service.CreateTicketAsync(input));
@@ -167,7 +173,8 @@ public class TicketServiceTests
     {
         // Arrange
         var service = CreateService();
-        var input = Input with { Description = new string('а', 2000) };
+        var input = CreateInput();
+        input.Description = new string('а', 2000);
 
         // Act
         int id = await service.CreateTicketAsync(input);

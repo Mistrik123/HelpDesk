@@ -20,7 +20,10 @@ public partial class MainWindow : Window
     private List<DirectoryItem> people = new List<DirectoryItem>();
     private List<DirectoryItem> devices = new List<DirectoryItem>();
     private int? currentId;
-    private bool IsEmployee => Kind.SelectedIndex == 0;
+    private bool IsEmployee
+    {
+        get { return Kind.SelectedIndex == 0; }
+    }
 
     public MainWindow()
     {
@@ -37,7 +40,8 @@ public partial class MainWindow : Window
     private async void Start(object sender, RoutedEventArgs e)
     {
         FilterStatus.ItemsSource = Enum.GetValues<Status>();
-        FilterPriority.ItemsSource = Urgency.ItemsSource = Enum.GetValues<Priority>();
+        FilterPriority.ItemsSource = Enum.GetValues<Priority>();
+        Urgency.ItemsSource = Enum.GetValues<Priority>();
         Kind.SelectedIndex = 0;
         await Run(ConnectAsync);
     }
@@ -59,6 +63,7 @@ public partial class MainWindow : Window
         await ReloadAsync();
     }
 
+    // На время запроса блокируем повторное нажатие и показываем ошибки в одном месте.
     private async Task Run(Func<Task> action)
     {
         if (!IsEnabled) return;
@@ -93,7 +98,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private static int? SelectedId(ComboBox box) => (box.SelectedItem as DirectoryItem)?.Id;
+    private static int? SelectedId(ComboBox box)
+    {
+        var item = box.SelectedItem as DirectoryItem;
+        if (item == null)
+            return null;
+
+        return item.Id;
+    }
+
     private static int Required(ComboBox box, string message)
     {
         int? id = SelectedId(box);
@@ -207,29 +220,58 @@ public partial class MainWindow : Window
 
     private void ShowTicket(TicketInfo? ticket)
     {
-        bool sameTicket = ticket != null && currentId == ticket.Id;
-        currentId = ticket?.Id;
         Card.IsEnabled = true;
         Pages.SelectedItem = Card;
-        CardTitle.Text = ticket == null ? "Новая заявка" :
-            $"Заявка №{ticket.Id} · {ticket.Status} · срок {ticket.DeadlineLocal:g}";
-        Subject.Text = ticket?.Input.Title ?? "";
-        DescriptionBox.Text = ticket?.Input.Description ?? "";
-        Urgency.SelectedItem = ticket?.Input.Priority ?? Priority.Normal;
-        Fill(Author, people, ticket?.Input.AuthorId);
-        Fill(Device, devices, ticket?.Input.EquipmentId);
+        Note.Clear();
+
         var executors = new List<DirectoryItem>(people);
         executors.Insert(0, new DirectoryItem(0, "Не назначен", "", ""));
-        Fill(Executor, executors, ticket?.Input.AssigneeId ?? 0);
-        Fill(Actor, people, sameTicket ? SelectedId(Actor) : null);
-        Note.Clear();
-        Actions.Visibility = ticket == null ? Visibility.Collapsed : Visibility.Visible;
-        if (ticket == null) return;
-        TargetStatus.ItemsSource = Enum.GetValues<Status>()
-            .Where(s => StatusTransitionValidator.IsTransitionAllowed(ticket.Status, s)).ToList();
+
+        if (ticket == null)
+        {
+            currentId = null;
+            CardTitle.Text = "Новая заявка";
+            Subject.Clear();
+            DescriptionBox.Clear();
+            Urgency.SelectedItem = Priority.Normal;
+            Fill(Author, people, null);
+            Fill(Device, devices, null);
+            Fill(Executor, executors, 0);
+            Fill(Actor, people, null);
+            Actions.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        int? actorId = null;
+        if (currentId == ticket.Id)
+            actorId = SelectedId(Actor);
+
+        currentId = ticket.Id;
+        CardTitle.Text = $"Заявка №{ticket.Id} · {ticket.Status} · срок {ticket.DeadlineLocal:g}";
+        Subject.Text = ticket.Input.Title;
+        DescriptionBox.Text = ticket.Input.Description;
+        Urgency.SelectedItem = ticket.Input.Priority;
+        Fill(Author, people, ticket.Input.AuthorId);
+        Fill(Device, devices, ticket.Input.EquipmentId);
+        Fill(Executor, executors, ticket.Input.AssigneeId ?? 0);
+        Fill(Actor, people, actorId);
+        Actions.Visibility = Visibility.Visible;
+
+        var allowed = new List<Status>();
+        foreach (Status status in Enum.GetValues<Status>())
+        {
+            if (StatusTransitionValidator.IsTransitionAllowed(ticket.Status, status))
+                allowed.Add(status);
+        }
+        TargetStatus.ItemsSource = allowed;
         TargetStatus.SelectedIndex = -1;
-        History.ItemsSource = ticket.StatusHistory.Select(h =>
-            $"{h.ChangedAt.LocalDateTime:g} · {h.From} → {h.To} · {h.Actor}");
+
+        var history = new List<string>();
+        foreach (var change in ticket.StatusHistory)
+        {
+            history.Add($"{change.ChangedAt.LocalDateTime:g} · {change.From} → {change.To} · {change.Actor}");
+        }
+        History.ItemsSource = history;
         Notes.ItemsSource = ticket.Comments;
     }
 
@@ -265,7 +307,10 @@ public partial class MainWindow : Window
         return currentId.Value;
     }
 
-    private int ActorId() => Required(Actor, "Выберите сотрудника, который выполняет действие.");
+    private int ActorId()
+    {
+        return Required(Actor, "Выберите сотрудника, который выполняет действие.");
+    }
 
     private async void ChangeStatus(object sender, RoutedEventArgs e)
     {
@@ -274,8 +319,12 @@ public partial class MainWindow : Window
 
     private async Task ChangeStatusAsync()
     {
+        if (TargetStatus.Items.Count == 0)
+            throw new DomainException("Недопустимый переход. Статус конечный.");
+
         if (TargetStatus.SelectedItem is not Status target)
-            throw new DomainException(TargetStatus.Items.Count == 0 ? "Недопустимый переход. Статус конечный." : "Выберите статус.");
+            throw new DomainException("Выберите статус.");
+
         await service.ChangeStatusAsync(CurrentTicketId(), target, ActorId());
         await ReloadAsync();
     }
@@ -309,9 +358,18 @@ public partial class MainWindow : Window
 
     private void ShowEntries()
     {
-        NameLabel.Text = IsEmployee ? "ФИО" : "Наименование";
-        DetailLabel.Text = IsEmployee ? "Должность" : "Инвентарный номер";
-        Entries.ItemsSource = IsEmployee ? people : devices;
+        if (IsEmployee)
+        {
+            NameLabel.Text = "ФИО";
+            DetailLabel.Text = "Должность";
+            Entries.ItemsSource = people;
+        }
+        else
+        {
+            NameLabel.Text = "Наименование";
+            DetailLabel.Text = "Инвентарный номер";
+            Entries.ItemsSource = devices;
+        }
         ClearFields();
     }
 
@@ -343,7 +401,11 @@ public partial class MainWindow : Window
 
     private async Task SaveEntryAsync()
     {
-        var item = new DirectoryItem((Entries.SelectedItem as DirectoryItem)?.Id ?? 0,
+        int id = 0;
+        if (Entries.SelectedItem is DirectoryItem selected)
+            id = selected.Id;
+
+        var item = new DirectoryItem(id,
             EntryName.Text.Trim(), EntryDetail.Text.Trim(), Department.Text.Trim());
         await service.SaveItemAsync(IsEmployee, item);
         await ReloadAsync();
@@ -374,9 +436,15 @@ public partial class MainWindow : Window
     private async Task ReportAsync()
     {
         var report = await service.GetStatisticsAsync();
-        var average = report.AverageHours?.ToString("F2") ?? "нет данных";
-        Summary.Text = string.Join("     ", report.Counts.Select(pair => $"{pair.Key}: {pair.Value}"))
-            + $"\nСреднее время решения (ч): {average}";
+        var totals = new List<string>();
+        foreach (var pair in report.Counts)
+            totals.Add($"{pair.Key}: {pair.Value}");
+
+        string average = "нет данных";
+        if (report.AverageHours.HasValue)
+            average = report.AverageHours.Value.ToString("F2");
+
+        Summary.Text = string.Join("     ", totals) + $"\nСреднее время решения (ч): {average}";
         Late.ItemsSource = await service.GetOverdueTicketsAsync(DateTimeOffset.UtcNow);
     }
 }

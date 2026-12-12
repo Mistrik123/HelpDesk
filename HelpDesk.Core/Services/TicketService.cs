@@ -65,7 +65,8 @@ public sealed class TicketService
             throw new DomainException("Описание превышает 2000 символов.");
         if (!Enum.IsDefined(input.Priority))
             throw new DomainException("Неизвестный приоритет.");
-        return input with { Title = input.Title.Trim() };
+        return new TicketInput(input.AuthorId, input.EquipmentId, input.Title.Trim(),
+            input.Description, input.Priority, input.AssigneeId);
     }
 
     public Task<int> CreateTicketAsync(TicketInput input)
@@ -132,7 +133,11 @@ public sealed class TicketService
             if (resolution != null)
                 durations.Add((resolution.ChangedAt - ticket.CreatedAt).TotalHours);
         }
-        return new Statistics(counts, durations.Count == 0 ? null : durations.Average());
+        double? average = null;
+        if (durations.Count > 0)
+            average = durations.Average();
+
+        return new Statistics(counts, average);
     }
 
     public Task<List<DirectoryItem>> EmployeesAsync()

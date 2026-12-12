@@ -1,17 +1,14 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace HelpDesk.Data.Models;
 
 public partial class Employee
 {
     public int Id { get; set; }
 
-    public string FullName { get; set; } = null!;
+    public string FullName { get; set; } = string.Empty;
 
-    public string Position { get; set; } = null!;
+    public string Position { get; set; } = string.Empty;
 
-    public string Department { get; set; } = null!;
+    public string Department { get; set; } = string.Empty;
 
     public bool IsDeleted { get; set; }
 

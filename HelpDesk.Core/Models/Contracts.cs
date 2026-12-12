@@ -12,20 +12,113 @@ public sealed class NotFoundException : Exception
     public NotFoundException(string message) : base(message) { }
 }
 
-public record DirectoryItem(int Id, string Name, string Detail, string Department);
-public record TicketInput(int AuthorId, int EquipmentId, string Title, string Description,
-    Priority Priority, int? AssigneeId);
-public record Transition(Status From, Status To, DateTimeOffset ChangedAt, string Actor);
-public record TicketInfo(int Id, TicketInput Input, Status Status, DateTimeOffset CreatedAt,
-    string Author, string Equipment, string Executor, List<Transition> StatusHistory,
-    List<string> Comments)
+public class DirectoryItem
 {
-    public DateTime CreatedLocal => CreatedAt.LocalDateTime;
-    public DateTimeOffset Deadline => SlaCalculator.CalculateSlaDeadline(CreatedAt, Input.Priority);
-    public DateTime DeadlineLocal => Deadline.LocalDateTime;
+    public int Id { get; }
+    public string Name { get; }
+    public string Detail { get; }
+    public string Department { get; }
+
+    public DirectoryItem(int id, string name, string detail, string department)
+    {
+        Id = id;
+        Name = name;
+        Detail = detail;
+        Department = department;
+    }
 }
 
-public record Statistics(Dictionary<Status, int> Counts, double? AverageHours);
+public class TicketInput
+{
+    public int AuthorId { get; set; }
+    public int EquipmentId { get; set; }
+    public string Title { get; set; }
+    public string Description { get; set; }
+    public Priority Priority { get; set; }
+    public int? AssigneeId { get; set; }
+
+    public TicketInput(int authorId, int equipmentId, string title, string description,
+        Priority priority, int? assigneeId)
+    {
+        AuthorId = authorId;
+        EquipmentId = equipmentId;
+        Title = title;
+        Description = description;
+        Priority = priority;
+        AssigneeId = assigneeId;
+    }
+}
+
+public class Transition
+{
+    public Status From { get; }
+    public Status To { get; }
+    public DateTimeOffset ChangedAt { get; }
+    public string Actor { get; }
+
+    public Transition(Status from, Status to, DateTimeOffset changedAt, string actor)
+    {
+        From = from;
+        To = to;
+        ChangedAt = changedAt;
+        Actor = actor;
+    }
+}
+
+public class TicketInfo
+{
+    public int Id { get; }
+    public TicketInput Input { get; }
+    public Status Status { get; set; }
+    public DateTimeOffset CreatedAt { get; }
+    public string Author { get; }
+    public string Equipment { get; }
+    public string Executor { get; }
+    public List<Transition> StatusHistory { get; }
+    public List<string> Comments { get; }
+
+    public TicketInfo(int id, TicketInput input, Status status, DateTimeOffset createdAt,
+        string author, string equipment, string executor, List<Transition> statusHistory,
+        List<string> comments)
+    {
+        Id = id;
+        Input = input;
+        Status = status;
+        CreatedAt = createdAt;
+        Author = author;
+        Equipment = equipment;
+        Executor = executor;
+        StatusHistory = statusHistory;
+        Comments = comments;
+    }
+
+    public DateTime CreatedLocal
+    {
+        get { return CreatedAt.LocalDateTime; }
+    }
+
+    public DateTimeOffset Deadline
+    {
+        get { return SlaCalculator.CalculateSlaDeadline(CreatedAt, Input.Priority); }
+    }
+
+    public DateTime DeadlineLocal
+    {
+        get { return Deadline.LocalDateTime; }
+    }
+}
+
+public class Statistics
+{
+    public Dictionary<Status, int> Counts { get; }
+    public double? AverageHours { get; }
+
+    public Statistics(Dictionary<Status, int> counts, double? averageHours)
+    {
+        Counts = counts;
+        AverageHours = averageHours;
+    }
+}
 
 public interface ITicketRepository
 {
