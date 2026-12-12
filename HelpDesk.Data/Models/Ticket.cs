@@ -21,7 +21,7 @@ public partial class Ticket
 
     public string Status { get; set; } = null!;
 
-    public DateTime CreatedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 
     public virtual Employee? Assignee { get; set; }
 

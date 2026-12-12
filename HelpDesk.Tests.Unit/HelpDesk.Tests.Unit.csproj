@@ -26,4 +26,7 @@
     <Folder Include="Fakes\" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\HelpDesk.Core\HelpDesk.Core.csproj" />
+  </ItemGroup>
 </Project>

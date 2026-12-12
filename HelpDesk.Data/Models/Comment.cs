@@ -13,7 +13,7 @@ public partial class Comment
 
     public string Content { get; set; } = null!;
 
-    public DateTime CreatedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 
     public virtual Employee Author { get; set; } = null!;
 

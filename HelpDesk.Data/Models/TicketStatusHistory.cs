@@ -13,7 +13,7 @@ public partial class TicketStatusHistory
 
     public string ToStatus { get; set; } = null!;
 
-    public DateTime ChangedAt { get; set; }
+    public DateTimeOffset ChangedAt { get; set; }
 
     public int ChangedBy { get; set; }
 
