@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace HelpDesk.Data.Models;
 
 public partial class Ticket
@@ -13,15 +10,15 @@ public partial class Ticket
 
     public int? AssigneeId { get; set; }
 
-    public string Title { get; set; } = null!;
+    public string Title { get; set; } = string.Empty;
 
-    public string Description { get; set; } = null!;
+    public string Description { get; set; } = string.Empty;
 
-    public string Priority { get; set; } = null!;
+    public string Priority { get; set; } = "Normal";
 
-    public string Status { get; set; } = null!;
+    public string Status { get; set; } = "New";
 
-    public DateTime CreatedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 
     public virtual Employee? Assignee { get; set; }
 

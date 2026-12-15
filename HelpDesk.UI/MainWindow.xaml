@@ -1,12 +1,213 @@
-﻿<Window x:Class="HelpDesk.UI.MainWindow"
+<Window x:Class="HelpDesk.UI.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:HelpDesk.UI"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="HelpDesk · Ремонт оборудования" Width="1280" Height="820"
+        MinWidth="980" MinHeight="640" WindowStartupLocation="CenterScreen"
+        Background="#F3F6FA" Foreground="#182F45" FontSize="14" Loaded="Start">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
 
+        <Grid Margin="0,0,0,14">
+            <StackPanel Orientation="Horizontal">
+                <Label Content="HelpDesk" FontWeight="Bold" FontSize="27"/>
+                <Label Content="Ремонт оборудования" Margin="18,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <Button Content="Обновить" Click="Refresh" HorizontalAlignment="Right"/>
+        </Grid>
+
+        <TabControl Grid.Row="1" Name="Pages" IsEnabled="False" Padding="12">
+
+            <TabItem Header="Заявки">
+                <DockPanel>
+                    <WrapPanel DockPanel.Dock="Top">
+                        <StackPanel>
+                            <Label Content="Статус"/>
+                            <ComboBox Name="FilterStatus"/>
+                        </StackPanel>
+
+                        <StackPanel>
+                            <Label Content="Приоритет"/>
+                            <ComboBox Name="FilterPriority"/>
+                        </StackPanel>
+
+                        <StackPanel>
+                            <Label Content="Исполнитель"/>
+                            <ComboBox Name="FilterPerson" Width="210" DisplayMemberPath="Name"/>
+                        </StackPanel>
+
+                        <StackPanel>
+                            <Label Content="Создана с"/>
+                            <DatePicker Name="FromDate" Margin="0,3,8,0" Height="32"/>
+                        </StackPanel>
+
+                        <StackPanel>
+                            <Label Content="По"/>
+                            <DatePicker Name="ToDate" Margin="0,3,8,0" Height="32"/>
+                        </StackPanel>
+                        <Button Content="Применить" Click="Filter" VerticalAlignment="Bottom"/>
+                        <Button Content="Сбросить" Click="Reset" VerticalAlignment="Bottom"/>
+                    </WrapPanel>
+
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,6,0,10">
+                        <Button Content="+ Новая заявка" Background="#096A68" Foreground="White" Click="NewTicket"/>
+                        <Button Content="Редактировать" Click="EditTicket"/>
+                        <Button Content="Статус и комментарии" Click="OpenDetails"/>
+                        <TextBlock Name="CountLabel" VerticalAlignment="Center" Margin="10,0"/>
+                    </WrapPanel>
+
+                    <DataGrid Name="Tickets" MouseDoubleClick="OpenDetails">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="№" Binding="{Binding Id}" Width="55"/>
+                            <DataGridTextColumn Header="Заявка" Binding="{Binding Input.Title}" Width="2*" MinWidth="170"/>
+                            <DataGridTextColumn Header="Оборудование" Binding="{Binding Equipment}" Width="140"/>
+                            <DataGridTextColumn Header="Автор" Binding="{Binding Author}" Width="150"/>
+                            <DataGridTextColumn Header="Исполнитель" Binding="{Binding Executor}" Width="155"/>
+                            <DataGridTextColumn Header="Приоритет" Binding="{Binding Input.Priority}" Width="100"/>
+                            <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="100"/>
+                            <DataGridTextColumn Header="Создана" Binding="{Binding CreatedLocal, StringFormat=dd.MM.yy HH:mm}" Width="130"/>
+                            <DataGridTextColumn Header="Срок SLA" Binding="{Binding DeadlineLocal, StringFormat=dd.MM.yy HH:mm}" Width="130"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Карточка" Name="Card" IsEnabled="False">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+
+                    <StackPanel Margin="10">
+                        <TextBlock Name="CardTitle" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                        <Label Content="Заголовок · до 200 символов"/>
+                        <TextBox Name="Subject"/>
+                        <Label Content="Описание · до 2000 символов"/>
+                        <TextBox Name="DescriptionBox" TextWrapping="Wrap" Height="90" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+
+                        <WrapPanel>
+                            <StackPanel>
+                                <Label Content="Автор"/>
+                                <ComboBox Name="Author" Width="235" DisplayMemberPath="Name"/>
+                            </StackPanel>
+
+                            <StackPanel>
+                                <Label Content="Оборудование"/>
+                                <ComboBox Name="Device" Width="230" DisplayMemberPath="Name"/>
+                            </StackPanel>
+
+                            <StackPanel>
+                                <Label Content="Приоритет"/>
+                                <ComboBox Name="Urgency"/>
+                            </StackPanel>
+
+                            <StackPanel>
+                                <Label Content="Исполнитель"/>
+                                <ComboBox Name="Executor" Width="235" DisplayMemberPath="Name"/>
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <WrapPanel>
+                            <Button Content="Сохранить заявку" Click="SaveTicket" Background="#096A68" Foreground="White"/>
+                            <Button Content="К списку" Click="Back"/>
+                        </WrapPanel>
+
+                        <StackPanel Name="Actions" Margin="0,18,0,0">
+                            <Label Content="Работа с сохранённой заявкой" FontWeight="SemiBold" FontSize="17"/>
+
+                            <WrapPanel>
+                                <StackPanel>
+                                    <Label Content="Кто выполняет действие"/>
+                                    <ComboBox Name="Actor" DisplayMemberPath="Name" Width="240"/>
+                                </StackPanel>
+
+                                <StackPanel>
+                                    <Label Content="Новый статус"/>
+                                    <ComboBox Name="TargetStatus"/>
+                                </StackPanel>
+                                <Button Content="Изменить статус" Click="ChangeStatus" VerticalAlignment="Bottom"/>
+                                <Button Content="Назначить выбранного исполнителя" Click="Assign" VerticalAlignment="Bottom"/>
+                            </WrapPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Добавить комментарий" Click="Comment"/>
+                                <TextBox Name="Note"/>
+                            </DockPanel>
+                            <Label Content="История статусов" FontWeight="SemiBold" Margin="0,10,0,4"/>
+                            <ItemsControl Name="History"/>
+                            <Label Content="Комментарии" FontWeight="SemiBold" Margin="0,10,0,4"/>
+                            <ItemsControl Name="Notes">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Справочники">
+                <DockPanel>
+                    <WrapPanel DockPanel.Dock="Top">
+                        <ComboBox Name="Kind" SelectionChanged="SwitchKind">
+                            <ComboBoxItem Content="Сотрудники"/>
+                            <ComboBoxItem Content="Оборудование"/>
+                        </ComboBox>
+                        <Button Content="+ Новая запись" Click="ClearEntry"/>
+                        <Button Content="Удалить из справочника" Click="DeleteEntry"/>
+                    </WrapPanel>
+
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Name="NameLabel"/>
+                            <TextBox Name="EntryName" Width="270"/>
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock Name="DetailLabel"/>
+                            <TextBox Name="EntryDetail" Width="215"/>
+                        </StackPanel>
+
+                        <StackPanel>
+                            <Label Content="Подразделение"/>
+                            <TextBox Name="Department" Width="190"/>
+                        </StackPanel>
+                        <Button Content="Сохранить" Click="SaveEntry" VerticalAlignment="Bottom"/>
+                    </WrapPanel>
+
+                    <DataGrid Name="Entries" SelectionChanged="SelectEntry">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="№" Binding="{Binding Id}" Width="60"/>
+                            <DataGridTextColumn Header="ФИО / Наименование" Binding="{Binding Name}" Width="2*"/>
+                            <DataGridTextColumn Header="Должность / Инв. номер" Binding="{Binding Detail}" Width="*"/>
+                            <DataGridTextColumn Header="Подразделение" Binding="{Binding Department}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Отчёты">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <Button Content="Сформировать отчёт" HorizontalAlignment="Left" Click="Report"/>
+                        <TextBlock Name="Summary" TextWrapping="Wrap" FontSize="16" Margin="0,12"/>
+                        <Label Content="Просроченные заявки" FontWeight="Bold" FontSize="19" Margin="0,12"/>
+                    </StackPanel>
+
+                    <DataGrid Name="Late">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="№" Binding="{Binding Id}" Width="60"/>
+                            <DataGridTextColumn Header="Заголовок" Binding="{Binding Input.Title}" Width="*"/>
+                            <DataGridTextColumn Header="Приоритет" Binding="{Binding Input.Priority}" Width="120"/>
+                            <DataGridTextColumn Header="Исполнитель" Binding="{Binding Executor}" Width="230"/>
+                            <DataGridTextColumn Header="Срок SLA" Binding="{Binding DeadlineLocal, StringFormat=dd.MM.yyyy HH:mm}" Width="180"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+
+        <TextBlock Name="Notice" Grid.Row="2" Margin="0,10,0,0" TextWrapping="Wrap"/>
     </Grid>
 </Window>

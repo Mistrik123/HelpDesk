@@ -1,5 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 
 namespace HelpDesk.Data.Models;
@@ -11,15 +9,15 @@ public partial class HelpDeskContext : DbContext
     {
     }
 
-    public virtual DbSet<Comment> Comments { get; set; }
+    public DbSet<Comment> Comments { get; set; }
 
-    public virtual DbSet<Employee> Employees { get; set; }
+    public DbSet<Employee> Employees { get; set; }
 
-    public virtual DbSet<Equipment> Equipment { get; set; }
+    public DbSet<Equipment> Equipment { get; set; }
 
-    public virtual DbSet<Ticket> Tickets { get; set; }
+    public DbSet<Ticket> Tickets { get; set; }
 
-    public virtual DbSet<TicketStatusHistory> TicketStatusHistories { get; set; }
+    public DbSet<TicketStatusHistory> TicketStatusHistories { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

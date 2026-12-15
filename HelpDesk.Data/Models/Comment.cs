@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace HelpDesk.Data.Models;
 
 public partial class Comment
@@ -11,9 +8,9 @@ public partial class Comment
 
     public int AuthorId { get; set; }
 
-    public string Content { get; set; } = null!;
+    public string Content { get; set; } = string.Empty;
 
-    public DateTime CreatedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 
     public virtual Employee Author { get; set; } = null!;
 
